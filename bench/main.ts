@@ -73,7 +73,7 @@ function renderHere(t: number, p: Locality) {
     <h2>Here, now</h2>
     <div class="big ${pos.kind}">${formatPosition(pos)}</div>
     <div>${spoken.short} · ${spoken.long}</div>
-    <div>${formatCreatureDate(day)}${holidays.length ? ` · ${holidays.join(", ")}` : ""}</div>
+    <div>${formatCreatureDate(day, { t, place: p })}${holidays.length ? ` · ${holidays.join(", ")}` : ""}</div>
     <p class="dim">chronos: ${chronosAt(t, p).text}<br />
     one ${pos.kind === "day" ? "Hora" : "Vigilia"} here is ${span(pos.hourLength)};
     one unit is ${pos.hourLength / 100 < 2 * 60000 ? `${(pos.hourLength / 100 / 1000).toFixed(1)} s` : span(pos.hourLength / 100)}<br />
@@ -119,7 +119,7 @@ function renderPolar(t: number, p: Locality) {
   $("polar").innerHTML = `
     <h2>Polar history since O0</h2>
     ${here.map((l) => `<p>Inside ${p.name}'s ${l.kind} #${l.ordinal}, a ${l.day.weekdayName}.</p>`).join("")}
-    <p>${history.longDays.length} long days and ${history.longNights.length} long nights since O0. The local count has absorbed ${history.absorbed.toLocaleString()} of the sun's days: today is local day ${day.localDay.toLocaleString()}, ${formatCreatureDate(day)}, local year ${day.date.year}.</p>
+    <p>${history.longDays.length} long days and ${history.longNights.length} long nights since O0. The local count has absorbed ${history.absorbed.toLocaleString()} of the sun's days: today is local day ${day.localDay.toLocaleString()}, so the weekday runs ${history.absorbed % 7} behind the sun's; the date stays with the sun.</p>
     <table>${recent.map(line).join("")}</table>`;
 }
 

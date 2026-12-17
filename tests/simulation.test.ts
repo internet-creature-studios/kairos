@@ -3,6 +3,7 @@ import {
   DAY,
   creatureDayAt,
   creatureDayOn,
+  dateAt,
   formatCreatureDate,
   longDayAt,
   polarHistory,
@@ -61,7 +62,9 @@ describe("the local day count, a simulation from O0", () => {
     // 48: some eighteen years absorbed.
     expect(now.absorbed).toBeGreaterThan(6500);
     expect(now.absorbed).toBeLessThan(6700);
-    expect(now.date.year).toBe(2008);
+    // The months stay with the sun: only the weekday carries the offset.
+    expect(now.date).toEqual({ year: 2026, month: 11, day: 25 });
+    expect(now.weekday).not.toBe(creatureDayAt(utc(2026, 11, 24, 22), seattle).weekday);
     // Longyearbyen's longer seasons absorb nearly twice as much.
     expect(creatureDayAt(utc(2026, 11, 24, 22), longyearbyen).absorbed).toBeGreaterThan(13_000);
   }, SLOW);
@@ -88,6 +91,20 @@ describe("the local day count, a simulation from O0", () => {
       const day = creatureDayAt(t, tromso);
       expect(creatureDayOn(day.date, tromso).start).toBe(day.start);
     }
+  }, SLOW);
+
+  test("inside a long day the date runs on with the sun while the weekday holds", () => {
+    const summer = creatureDayAt(utc(2026, 6, 21, 12), tromso);
+    expect(summer.firstDate).toEqual({ year: 2026, month: 5, day: 18 });
+    expect(summer.date).toEqual({ year: 2026, month: 7, day: 25 });
+    expect(dateAt(summer, utc(2026, 6, 21, 12), tromso)).toEqual({ year: 2026, month: 6, day: 21 });
+    expect(dateAt(summer, summer.start, tromso)).toEqual(summer.firstDate);
+    expect(dateAt(summer, summer.end - 1, tromso)).toEqual(summer.date);
+    expect(formatCreatureDate(summer, { t: utc(2026, 6, 21, 12), place: tromso })).toMatch(/, June 21, O56$/);
+    // Every date of the season finds the long day.
+    expect(creatureDayOn({ year: 2026, month: 6, day: 1 }, tromso).start).toBe(summer.start);
+    // The day after it carries the next of the sun's dates.
+    expect(creatureDayAt(summer.end, tromso).date).toEqual({ year: 2026, month: 7, day: 26 });
   }, SLOW);
 
   test("before O0 the count runs back the same way", () => {

@@ -235,18 +235,23 @@ for anyone who runs the simulation.
   second for 57 years. After that it is remembered for the session. A
   precomputed history per city could ship with the app if that ever
   matters.
-- *What it gives* (24 November 2026). Tromsø has absorbed 6,580 days and
-  reads Mertaag, November 19, O56, its count being in the year 2008.
-  Longyearbyen has absorbed 13,665 and reads Monday, September 18, O56, in
-  1989.
-- *The date.* Months and days are read from the local count too, so at
-  polar places the months drift through the seasons (founder question 6,
-  built this way as the literal reading of "no resyncs"). The O-year stays
-  the true orbit (Addendum 8), counted at the instant a day opens.
+- *What it gives* (noon UTC, 24 November 2026, after Tromsø's early
+  sunset). Tromsø has absorbed 6,580 days and reads Mertaag, November 25,
+  O56, where Seattle reads Marsday, November 24. Longyearbyen has absorbed
+  13,665 and reads Monday, November 24, O56.
+- *The date stays with the sun* (founder question 6, struck 2026-12-17:
+  option 2). A day carries the sun's own date of its daylight, the date of
+  the sunset that closes it, so months keep their seasons everywhere. Only
+  the weekday carries the count's offset. A long day holds many of the
+  sun's dates: `firstDate` to `date`, and `dateAt(day, t, place)` gives the
+  one running at an instant (it turns at six in the evening, local mean
+  solar time, about when an ordinary day would have). So the date never
+  jumps when a long day ends. A long day carries a holiday if any of its
+  dates would, with its weekday. The O-year stays the true orbit
+  (Addendum 8), counted at the instant a day opens.
 - *Before O0* the count runs back the same way.
-- `creatureDayOn(date)` finds the day carrying a date of the local count,
-  stepping forward by the shortfall (it never overshoots); it gives up past
-  two centuries, which only matters near the poles.
+- `creatureDayOn(date)` finds the day carrying one of the sun's dates: the
+  day whose daylight falls on it, or the long day that holds it.
 
 **Swings, not turns.** The sun's lowest point (the low swing, its own
 midnight) and highest point (the high swing) are given by `sunSwings(day)`.

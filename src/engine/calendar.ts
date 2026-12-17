@@ -14,9 +14,12 @@
 // its "swings"; they never turn the day.
 //
 // Months and days of the month are kept; the days of the week are renamed.
-// Both are read from the local day count: wherever the sun sets every day,
-// that is the sun's own date of the day's daylight; where long days happen,
-// the count has absorbed days, and the date carries that offset too.
+// The date stays with the sun: a day carries the sun's own date of its
+// daylight, the date of the sunset that closes it, so the months keep their
+// seasons everywhere. The weekday is read from the local day count, so
+// where long days happen the weekday alone carries the offset the count has
+// absorbed. Inside a long day the date runs on with the sun while the
+// weekday holds (dateAt). Struck by the founder, 2026-12-17.
 // Proleptic Gregorian, before 1582 too.
 //
 // The year is the O-count: complete orbits of the Earth since the Unix
@@ -29,7 +32,7 @@
 import { orbitsCompletedAt } from "./orbit";
 import { instantIn, type WrittenPosition } from "./position";
 import type { Locality } from "./locality";
-import { localDayNumber, sunDateOf } from "./simulation";
+import { localDayNumber, localMeanDayNumber, sunDateOf } from "./simulation";
 import { sunCulminations, sunTimeline, sunsetsAround, type Arc } from "./sun";
 import { DAY, HOUR, type Instant } from "./substrate";
 
@@ -67,8 +70,10 @@ export interface CreatureDay {
   readonly localDay: number;
   /** How many of the sun's own days the local count has absorbed here since O0, through this day. */
   readonly absorbed: number;
-  /** The date the local count gives this day. */
+  /** The sun's own date of the day: the date of its daylight, the sunset that closes it. In a long day, its last date. */
   readonly date: CivilDate;
+  /** The first of the sun's dates the day holds. The same as date, except in a long day. */
+  readonly firstDate: CivilDate;
   /** 0–6, Sunday first. */
   readonly weekday: number;
   readonly weekdayName: WeekdayName;
@@ -110,12 +115,14 @@ export function creatureDayBetween(
   localDay: number = localDayNumber(open, close, place),
 ): CreatureDay {
   const weekday = weekdayOfDayNumber(localDay);
+  const sunDate = sunDateOf(close, place.longitude);
   return {
     start: open,
     end: close,
     localDay,
-    absorbed: sunDateOf(close, place.longitude) - localDay,
-    date: civilFromDayNumber(localDay),
+    absorbed: sunDate - localDay,
+    date: civilFromDayNumber(sunDate),
+    firstDate: civilFromDayNumber(sunDateOf(open, place.longitude) + 1),
     weekday,
     weekdayName: WEEK[weekday]!,
     orbit: orbitsCompletedAt(open),
@@ -129,32 +136,30 @@ export function creatureDayAt(t: Instant, place: Locality): CreatureDay {
   return creatureDayBetween(open, close, place);
 }
 
-/** How far creatureDayOn will look for a date that the local count reaches late. */
-const SEARCH_LIMIT = 200 * 365 * DAY;
-
-/** The creature day carrying a date of the local count at a place. */
+/**
+ * The creature day carrying one of the sun's dates at a place. On an
+ * ordinary day, the day whose daylight falls on that date; inside a polar
+ * season, the long day that holds it.
+ */
 export function creatureDayOn(date: CivilDate, place: Locality): CreatureDay {
-  const target = dayNumberFromCivil(date);
-  // Six in the morning, local mean solar time, of a sun's date is inside
-  // the day closing at that date's sunset.
-  const morning = (sunDate: number) => sunDate * DAY + 6 * HOUR - place.longitude * 240_000;
-  let t = morning(target);
-  for (;;) {
-    const day = creatureDayAt(t, place);
-    if (day.localDay === target) return day;
-    // The local count moves at most one day per sun's day, so stepping by
-    // the shortfall never overshoots; long days just take more steps.
-    const next =
-      day.localDay < target
-        ? morning(sunDateOf(day.end, place.longitude) + (target - day.localDay))
-        : morning(sunDateOf(day.start, place.longitude) - (day.localDay - target - 1));
-    if (Math.abs(next - morning(target)) > SEARCH_LIMIT)
-      throw new RangeError(`${formatCivil(date)} is more than two centuries away in this place's own count`);
-    t = next;
-  }
+  // Six in the morning, local mean solar time, of a date is inside the day
+  // closing at that date's sunset, or inside the long day holding the date.
+  const morning = dayNumberFromCivil(date) * DAY + 6 * HOUR - place.longitude * 240_000;
+  return creatureDayAt(morning, place);
 }
 
-const formatCivil = (date: CivilDate) => `${MONTHS[date.month - 1]} ${date.day}, ${date.year}`;
+/**
+ * The sun's date running at an instant inside a day. On an ordinary day it
+ * is the day's date throughout. Inside a long day it turns each evening, at
+ * six local mean solar time, about when an ordinary day would have turned,
+ * from the day's first date to its last.
+ */
+export function dateAt(day: CreatureDay, t: Instant, place: Locality): CivilDate {
+  const running = localMeanDayNumber(t + 6 * HOUR, place.longitude);
+  const first = dayNumberFromCivil(day.firstDate);
+  const last = dayNumberFromCivil(day.date);
+  return civilFromDayNumber(Math.min(last, Math.max(first, running)));
+}
 
 /**
  * The instant a written position falls at, within a creature day:
@@ -184,20 +189,27 @@ export function sunSwings(day: CreatureDay, place: Locality): { low: Instant[]; 
   };
 }
 
-/** "Kinyobi, November 20, O56" */
-export function formatCreatureDate(day: CreatureDay): string {
-  return `${day.weekdayName}, ${MONTHS[day.date.month - 1]} ${day.date.day}, ${formatOrbit(day.orbit)}`;
+/**
+ * "Kinyobi, November 20, O56". Given an instant and the place, a long day
+ * shows the date running then; otherwise the day's own date.
+ */
+export function formatCreatureDate(day: CreatureDay, at?: { t: Instant; place: Locality }): string {
+  const date = at ? dateAt(day, at.t, at.place) : day.date;
+  return `${day.weekdayName}, ${MONTHS[date.month - 1]} ${date.day}, ${formatOrbit(day.orbit)}`;
 }
 
 /**
  * The calendar's holidays. Hatsu-Kinyobi, the second Kinyobi of November,
  * was struck 2026-11-13 (first celebrated that day). How further holidays
- * enter the calendar is still open.
+ * enter the calendar is still open. A long day carries a holiday if any of
+ * the sun's dates it holds, with its weekday, would.
  */
-export function holidaysOn(day: Pick<CreatureDay, "date" | "weekday">): string[] {
-  const out: string[] = [];
-  const { month, day: dom } = day.date;
-  if (month === 11 && day.weekday === 5 && dom >= 8 && dom <= 14) out.push("Hatsu-Kinyobi");
-  return out;
+export function holidaysOn(day: Pick<CreatureDay, "date" | "weekday"> & { firstDate?: CivilDate }): string[] {
+  const out = new Set<string>();
+  const last = dayNumberFromCivil(day.date);
+  for (let n = day.firstDate ? dayNumberFromCivil(day.firstDate) : last; n <= last; n++) {
+    const { month, day: dom } = civilFromDayNumber(n);
+    if (month === 11 && day.weekday === 5 && dom >= 8 && dom <= 14) out.add("Hatsu-Kinyobi");
+  }
+  return [...out];
 }
-

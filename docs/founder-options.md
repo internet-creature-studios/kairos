@@ -110,7 +110,13 @@ None of the options below was chosen; they are kept for the record.
    again. *(Closest to what was struck, which adds the count.)*
 3. **At the sun's own evening**, its 6 o'clock by hour angle.
 
-## 6. At polar places, do the months and dates follow the local count too?
+## 6. At polar places, do the months and dates follow the local count too? *(Struck 2026-12-17: the months stay with the sun.)*
+
+**Struck by Quine, 2026-12-17: option 2.** Built that day. One change from
+the option as first written: inside a long day the date runs on with the
+sun (it turns each evening) while the weekday holds, so it never jumps when
+the long day ends. Tromsø's summer of 2026 runs May 18 to July 25, all of
+it one Saturday.
 
 Opened 2026-11-24, with Addendum 10. The weekday certainly follows the
 local count. The question is whether the month and day of the month do.
@@ -120,8 +126,9 @@ Away from the long-day latitudes the two answers are identical, forever.
    the local count, read as a calendar. Tromsø's count reads November 19 in
    a year that would be 2008, and its months drift through the seasons by
    about four months a year. Hatsu-Kinyobi falls in Tromsø's own November,
-   whatever the season. *(Built as the default, the literal reading.)*
+   whatever the season. *(The first default, the literal reading.)*
 2. **The months stay with the sun; only the weekday carries the offset.**
    A date always matches the season, and a long day carries the date its
    sunset closes on (Tromsø's summer of 2026 would be July 25 throughout),
-   but the date jumps when a long day ends.
+   but the date jumps when a long day ends. *(Chosen, with the date
+   running on inside the long day instead of jumping.)*
