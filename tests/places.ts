@@ -13,3 +13,5 @@ export const rome = locality(41.9028, 12.4964, { name: "Rome", timeZone: "Europe
 
 export const utc = (y: number, m: number, d: number, h = 0, min = 0) => Date.UTC(y, m - 1, d, h, min);
 export const minutes = (ms: number) => ms / 60_000;
+export const mcmurdo = locality(-77.85, 166.67, { name: "McMurdo", timeZone: "Antarctica/McMurdo" });
+export const reykjavik = locality(64.1466, -21.9426, { name: "Reykjavík", timeZone: "Atlantic/Reykjavik" });

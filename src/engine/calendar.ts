@@ -1,29 +1,37 @@
 // The creature day, the week, and the year.
 //
-// A creature day holds one daylight arc, its 12 Horae, together with night.
-// It turns over at sunset, the oldest reckoning: night first, then day.
-// Struck by the founder with Dain, 2026-11-24 (docs/founder-options.md, 1).
-// A creature day is its 12 Vigiliae, 1V to 12V, then its 12 Horae, 1H to
-// 12H. "Friday night" after dark is already Saturday; the founder's
-// "Kinyobi vigil" at 05:23 on a Friday is Kinyobi's own. Holidays and the
-// new O-year begin at the sunset of their eve. It needs no clock and no
-// timezone, only the sky. The other policies stay available to callers.
+// A creature day turns over at sunset, the oldest reckoning: night first,
+// then day. Struck by the founder with Dain, 2026-11-24. An ordinary
+// creature day is its 12 Vigiliae, 1V to 12V, then its 12 Horae, 1H to 12H.
+// "Friday night" after dark is already Saturday; the founder's "Kinyobi
+// vigil" at 05:23 on a Friday is Kinyobi's own. Holidays begin at the sunset
+// of their eve. It needs no clock and no timezone, only the sky.
+//
+// Days turn only at real sunsets. Where the sun does not set for a season,
+// or does not rise, that whole season is one long day, and the days are
+// counted by the simulation from O0 (simulation.ts; spec Addenda 7 and 10).
+// The sun's lowest and highest points inside a day are markers for rites,
+// its "swings"; they never turn the day.
 //
 // Months and days of the month are kept; the days of the week are renamed.
-// A day's date is its date in local mean solar time at the middle of its
-// daylight: the sun's own calendar for that longitude.
+// Both are read from the local day count: wherever the sun sets every day,
+// that is the sun's own date of the day's daylight; where long days happen,
+// the count has absorbed days, and the date carries that offset too.
+// Proleptic Gregorian, before 1582 too.
 //
-// The year is the O-count: complete Earth orbits since the Unix epoch, O for
-// the orbit and for zero. November 2026 is O56; before 1970 it runs negative
-// on the same floor rule (Charlemagne crowned, Dec 800: O−1170). For now the
-// count turns over with the kept calendar's year, on January 1st; whether it
-// should instead turn on the true orbital anniversary is an open option.
+// The year is the O-count: complete orbits of the Earth since the Unix
+// epoch, O for the orbit and for zero (orbit.ts). A day belongs to the
+// O-year in which it opens, so a new O-year begins at the first sunset after
+// the Earth completes its orbit (spec Addendum 8). November 2026 is O56;
+// before 1970 the count runs negative (Charlemagne crowned, Christmas 800:
+// O−1169).
 
-import type { Arc } from "./sun";
-import { sunTimeline } from "./sun";
-import type { Locality } from "./locality";
+import { orbitsCompletedAt } from "./orbit";
 import { instantIn, type WrittenPosition } from "./position";
-import { DAY, type Instant } from "./substrate";
+import type { Locality } from "./locality";
+import { localDayNumber, sunDateOf } from "./simulation";
+import { sunCulminations, sunTimeline, sunsetsAround, type Arc } from "./sun";
+import { DAY, HOUR, type Instant } from "./substrate";
 
 /** The week, struck 2026-11-13. Index 0 is Sunday. */
 export const WEEK = [
@@ -42,13 +50,6 @@ export const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ] as const;
 
-/** The year 1970 is O0. */
-export const EPOCH_YEAR = 1970;
-
-export type DayBoundary = "sunset" | "night-midpoint" | "sunrise";
-/** The founder's choice, 2026-11-24: the day turns over at sunset. */
-export const DEFAULT_DAY_BOUNDARY: DayBoundary = "sunset";
-
 export interface CivilDate {
   readonly year: number;
   /** 1–12 */
@@ -58,29 +59,26 @@ export interface CivilDate {
 }
 
 export interface CreatureDay {
-  /** Inclusive. */
+  /** Inclusive: the sunset that opened it. */
   readonly start: Instant;
-  /** Exclusive. */
+  /** Exclusive: the sunset that closes it. */
   readonly end: Instant;
-  readonly boundary: DayBoundary;
+  /** Days since 1970-01-01 as counted here, one per sunset (the simulation from O0). */
+  readonly localDay: number;
+  /** How many of the sun's own days the local count has absorbed here since O0, through this day. */
+  readonly absorbed: number;
+  /** The date the local count gives this day. */
   readonly date: CivilDate;
   /** 0–6, Sunday first. */
   readonly weekday: number;
   readonly weekdayName: WeekdayName;
   /** The O-year. */
   readonly orbit: number;
-  /** This day's daylight: its 12 Horae. */
-  readonly horae: Arc;
-  /** The night before the Horae. With days turning at sunset, this day's own Vigiliae. */
-  readonly nightBefore: Arc;
-  /** The night after the Horae. With days turning at sunset, the next day's Vigiliae. */
-  readonly nightAfter: Arc;
-}
-
-/** Whole days since the epoch, in local mean solar time at a longitude. */
-export function localMeanDayNumber(t: Instant, longitude: number): number {
-  // The sun crosses a degree of longitude in 4 minutes.
-  return Math.floor((t + longitude * 240_000) / DAY);
+  /**
+   * The arcs of light the day passes through, whole and in order: its
+   * night, then its daylight. In a long day one of them is a whole season.
+   */
+  readonly arcs: readonly Arc[];
 }
 
 export function civilFromDayNumber(days: number): CivilDate {
@@ -97,107 +95,93 @@ export function dayNumberFromCivil(date: CivilDate): number {
 /** 1970-01-01 was a Thursday, a Jeudi. */
 export const weekdayOfDayNumber = (days: number): number => (((days + 4) % 7) + 7) % 7;
 
-/** The O-year of a kept-calendar year. */
-export const orbitOfYear = (year: number): number => year - EPOCH_YEAR;
-
-/** "O56", "O−1170" (with a true minus sign). */
+/** "O56", "O−1169" (with a true minus sign). */
 export const formatOrbit = (orbit: number): string =>
   orbit < 0 ? `O−${-orbit}` : `O${orbit}`;
 
-function bounds(
-  boundary: DayBoundary,
-  before: Arc,
-  horae: Arc,
-  after: Arc,
-): [Instant, Instant] {
-  switch (boundary) {
-    case "sunset":
-      return [before.start, horae.end];
-    case "sunrise":
-      return [horae.start, after.end];
-    case "night-midpoint":
-      return [(before.start + before.end) / 2, (after.start + after.end) / 2];
-  }
-}
-
-function dayFrom(
-  boundary: DayBoundary,
-  before: Arc,
-  horae: Arc,
-  after: Arc,
+/**
+ * The creature day from one sunset to the next. A caller that already knows
+ * the day's local number (walking the history in order) can pass it.
+ */
+export function creatureDayBetween(
+  open: Instant,
+  close: Instant,
   place: Locality,
+  localDay: number = localDayNumber(open, close, place),
 ): CreatureDay {
-  const [start, end] = bounds(boundary, before, horae, after);
-  const days = localMeanDayNumber((horae.start + horae.end) / 2, place.longitude);
-  const date = civilFromDayNumber(days);
-  const weekday = weekdayOfDayNumber(days);
+  const weekday = weekdayOfDayNumber(localDay);
   return {
-    start,
-    end,
-    boundary,
-    date,
+    start: open,
+    end: close,
+    localDay,
+    absorbed: sunDateOf(close, place.longitude) - localDay,
+    date: civilFromDayNumber(localDay),
     weekday,
     weekdayName: WEEK[weekday]!,
-    orbit: orbitOfYear(date.year),
-    horae,
-    nightBefore: before,
-    nightAfter: after,
+    orbit: orbitsCompletedAt(open),
+    arcs: sunTimeline(place, open, close - 1),
   };
 }
 
 /** The creature day holding an instant at a place. */
-export function creatureDayAt(
-  t: Instant,
-  place: Locality,
-  boundary: DayBoundary = DEFAULT_DAY_BOUNDARY,
-): CreatureDay {
-  const arcs = sunTimeline(place, t - 2 * DAY, t + 2 * DAY);
-  for (let i = 1; i + 1 < arcs.length; i++) {
-    const horae = arcs[i]!;
-    if (horae.kind !== "day") continue;
-    const day = dayFrom(boundary, arcs[i - 1]!, horae, arcs[i + 1]!, place);
-    if (day.start <= t && t < day.end) return day;
-  }
-  throw new Error(`no creature day found at ${new Date(t).toISOString()}`);
+export function creatureDayAt(t: Instant, place: Locality): CreatureDay {
+  const [open, close] = sunsetsAround(t, place);
+  return creatureDayBetween(open, close, place);
 }
 
-/** The creature day carrying a kept-calendar date at a place. */
-export function creatureDayOn(
-  date: CivilDate,
-  place: Locality,
-  boundary: DayBoundary = DEFAULT_DAY_BOUNDARY,
-): CreatureDay {
-  // Local mean noon of that date sits inside its daylight.
-  const noon = dayNumberFromCivil(date) * DAY + DAY / 2 - place.longitude * 240_000;
-  const arcs = sunTimeline(place, noon - 2 * DAY, noon + 2 * DAY);
-  let best: CreatureDay | undefined;
-  for (let i = 1; i + 1 < arcs.length; i++) {
-    const horae = arcs[i]!;
-    if (horae.kind !== "day") continue;
-    const day = dayFrom(boundary, arcs[i - 1]!, horae, arcs[i + 1]!, place);
-    if (
-      day.date.year === date.year &&
-      day.date.month === date.month &&
-      day.date.day === date.day
-    )
-      best ??= day;
+/** How far creatureDayOn will look for a date that the local count reaches late. */
+const SEARCH_LIMIT = 200 * 365 * DAY;
+
+/** The creature day carrying a date of the local count at a place. */
+export function creatureDayOn(date: CivilDate, place: Locality): CreatureDay {
+  const target = dayNumberFromCivil(date);
+  // Six in the morning, local mean solar time, of a sun's date is inside
+  // the day closing at that date's sunset.
+  const morning = (sunDate: number) => sunDate * DAY + 6 * HOUR - place.longitude * 240_000;
+  let t = morning(target);
+  for (;;) {
+    const day = creatureDayAt(t, place);
+    if (day.localDay === target) return day;
+    // The local count moves at most one day per sun's day, so stepping by
+    // the shortfall never overshoots; long days just take more steps.
+    const next =
+      day.localDay < target
+        ? morning(sunDateOf(day.end, place.longitude) + (target - day.localDay))
+        : morning(sunDateOf(day.start, place.longitude) - (day.localDay - target - 1));
+    if (Math.abs(next - morning(target)) > SEARCH_LIMIT)
+      throw new RangeError(`${formatCivil(date)} is more than two centuries away in this place's own count`);
+    t = next;
   }
-  return best ?? creatureDayAt(noon, place, boundary);
 }
+
+const formatCivil = (date: CivilDate) => `${MONTHS[date.month - 1]} ${date.day}, ${date.year}`;
 
 /**
  * The instant a written position falls at, within a creature day:
- * "Kinyobi, 8H 50" or "Kinyobi, 3V". The vigil is taken from whichever of
- * the nights on either side falls inside the day: with days turning at
- * sunset, always the night before the Horae.
+ * "Kinyobi, 8H 50" or "Kinyobi, 3V". The vigils come first, then the Horae.
  */
 export function instantOn(day: CreatureDay, at: WrittenPosition): Instant {
-  if (at.kind === "day") return instantIn(day.horae, at.hour, at.units);
-  for (const night of [day.nightBefore, day.nightAfter]) {
-    const t = instantIn(night, at.hour, at.units);
+  for (const arc of day.arcs) {
+    if (arc.kind !== at.kind) continue;
+    const t = instantIn(arc, at.hour, at.units);
     if (day.start <= t && t < day.end) return t;
   }
-  throw new RangeError(`${at.hour}V is not part of this day`);
+  const written = `${at.hour}${at.kind === "day" ? "H" : "V"} ${String(at.units).padStart(2, "0")}`;
+  throw new RangeError(`${written} is not part of ${formatCreatureDate(day)}`);
+}
+
+/**
+ * The sun's swings inside a day: its lowest points (the low swing, the
+ * sun's own midnight) and its highest (the high swing, its noon). Markers
+ * for vigils and rites, one of each per turn of the sky; inside a long day
+ * under the midnight sun, the low swing comes round again every turn while
+ * the day goes on. They never turn the day.
+ */
+export function sunSwings(day: CreatureDay, place: Locality): { low: Instant[]; high: Instant[] } {
+  return {
+    low: sunCulminations(place, day.start, day.end, "lowest"),
+    high: sunCulminations(place, day.start, day.end, "highest"),
+  };
 }
 
 /** "Kinyobi, November 20, O56" */
@@ -216,3 +200,4 @@ export function holidaysOn(day: Pick<CreatureDay, "date" | "weekday">): string[]
   if (month === 11 && day.weekday === 5 && dom >= 8 && dom <= 14) out.push("Hatsu-Kinyobi");
   return out;
 }
+

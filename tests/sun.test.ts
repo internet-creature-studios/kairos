@@ -40,8 +40,10 @@ describe("arcs of light", () => {
       [tromso, utc(2026, 11, 15)], // into the polar night
       [longyearbyen, utc(2026, 4, 1)],
     ] as const) {
-      const arcs = sunTimeline(place, from, from + 40 * DAY);
-      expect(arcs.length).toBeGreaterThan(70);
+      const to = from + 40 * DAY;
+      const arcs = sunTimeline(place, from, to);
+      expect(arcs[0]!.start).toBeLessThanOrEqual(from);
+      expect(arcs[arcs.length - 1]!.end).toBeGreaterThan(to);
       for (let i = 1; i < arcs.length; i++) {
         expect(arcs[i]!.start).toBe(arcs[i - 1]!.end);
         expect(arcs[i]!.kind).not.toBe(arcs[i - 1]!.kind);
@@ -50,17 +52,28 @@ describe("arcs of light", () => {
     }
   });
 
-  test("polar stretches get honest equinox stand-ins", () => {
+  test("a polar season is one endless arc, from a real sunrise or sunset to the next", () => {
+    // Tromsø's midnight sun: from the sunrise of 18 May to the sunset of
+    // 25 July (UTC). One Hora lasts more than five days.
     const summer = arcAt(utc(2026, 6, 21, 12), tromso);
+    expect(summer.kind).toBe("day");
     expect(summer.source).toBe("midnight-sun");
-    expect((summer.end - summer.start) / HOUR).toBeCloseTo(12, 0);
+    within(summer.start, utc(2026, 5, 17, 23, 0), 30);
+    within(summer.end, utc(2026, 7, 25, 22, 28), 30);
+    expect((summer.end - summer.start) / 12 / DAY).toBeGreaterThan(5);
+    // Its polar night: 27 November to 15 January.
     const winter = arcAt(utc(2026, 12, 21, 12), tromso);
     expect(winter.source).toBe("polar-night");
-    // An ordinary Tromsø spring day still has a real sunrise and sunset.
+    within(winter.start, utc(2026, 11, 27, 10, 51), 30);
+    within(winter.end, utc(2027, 1, 15, 10, 28), 30);
+    // Longyearbyen's sun stays down from late October to mid-February.
+    const svalbard = arcAt(utc(2026, 12, 21, 12), longyearbyen);
+    expect(svalbard.source).toBe("polar-night");
+    expect((svalbard.end - svalbard.start) / DAY).toBeGreaterThan(110);
+    // An ordinary Tromsø spring day still has its own sunrise and sunset.
     expect(arcAt(utc(2026, 3, 20, 12), tromso).source).toBe("horizon");
-    // Every arc in a month of midnight sun says so.
-    for (const arc of sunTimeline(tromso, utc(2026, 6, 1), utc(2026, 7, 1)))
-      expect(arc.source).toBe("midnight-sun");
+    // A month inside the midnight sun is all one arc.
+    expect(sunTimeline(tromso, utc(2026, 6, 1), utc(2026, 7, 1))).toEqual([summer]);
   });
 
   test("an arc holds the instant it was asked about", () => {

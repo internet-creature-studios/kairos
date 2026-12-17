@@ -6,14 +6,12 @@
 // ones: the moment the sun's upper edge meets an ideal sea-level horizon,
 // with the usual atmospheric refraction.
 //
-// Near the poles the sun can stay up, or down, for days or months. A
-// stretch like that has no sunrise or sunset to divide, so the engine stands
-// in equinox hours for it: day from the sun's 6 o'clock in the morning to its
-// 6 o'clock in the evening, by the sun's own hour angle, and night the other
-// way round. Those arcs are flagged "midnight-sun" or "polar-night" so a
-// surface can say so honestly. What the Horae should *mean* there is the
-// founder's to decide (docs/founder-options.md); this keeps the engine
-// whole until she does.
+// Near the poles the sun can stay up, or down, for days or months. Then the
+// arc is the whole season: the Horae stretch from the last sunrise to the
+// next sunset, the Vigiliae from the last sunset to the next sunrise, and an
+// hour may last days. That is how it is up there, and the clock says so.
+// Struck by the founder with Dain, 2026-11-24 (spec Addendum 7). Such arcs
+// are labelled "midnight-sun" or "polar-night" so a surface can say so too.
 
 import {
   Body,
@@ -29,9 +27,10 @@ import { DAY, HOUR, MINUTE, type Instant } from "./substrate";
 export type ArcKind = "day" | "night";
 
 /**
- * "horizon": bounded by a real sunrise and sunset.
- * "midnight-sun" / "polar-night": an equinox stand-in, because the sun did
- * not cross the horizon (it stayed up / stayed down).
+ * "horizon": an ordinary day or night, shorter than one turn of the sky.
+ * "midnight-sun": a day arc longer than a day: the sun did not set.
+ * "polar-night": a night arc longer than a day: the sun did not rise.
+ * Every arc, polar or not, runs from a real sunrise or sunset to the next.
  */
 export type ArcSource = "horizon" | "midnight-sun" | "polar-night";
 
@@ -44,50 +43,47 @@ export interface Arc {
   readonly source: ArcSource;
 }
 
-interface Boundary {
+interface Crossing {
   readonly at: Instant;
-  /** The kind of arc that starts here. */
+  /** The kind of arc that starts here: a sunrise begins a day. */
   readonly begins: ArcKind;
-  /** A real sunrise or sunset, rather than an hour-angle stand-in. */
-  readonly natural: boolean;
-  /** For stand-ins: whether the sun stayed up or stayed down through this stretch. */
-  readonly polar?: Exclude<ArcSource, "horizon">;
 }
 
-/** No real day or night arc is longer than this; anything longer is polar. */
-const LONGEST_NATURAL_ARC = 24 * HOUR;
+/** An arc longer than this is a polar season. */
+const POLAR_ARC = DAY;
 /** How far beyond a requested range to look for the arcs that hold it. */
 const MARGIN = 2 * DAY;
+/** Far enough to cross any polar season, even at the pole itself. */
+const LONGEST_SEASON_DAYS = 400;
+const CACHE_LIMIT = 8192;
+
+const placeKey = (observer: Observer) => `${observer.latitude}|${observer.longitude}`;
 
 // Sunrises and sunsets, found one UTC day at a time and remembered, so that
 // rendering a week or a month does not search the sky again for each hour.
-const crossingCache = new Map<string, readonly Boundary[]>();
-const CACHE_LIMIT = 8192;
+const crossingCache = new Map<string, readonly Crossing[]>();
 
-function crossingsOnUtcDay(
-  observer: Observer,
-  dayIndex: number,
-): readonly Boundary[] {
-  const key = `${observer.latitude}|${observer.longitude}|${dayIndex}`;
+function crossingsOnUtcDay(observer: Observer, dayIndex: number): readonly Crossing[] {
+  const key = `${placeKey(observer)}|${dayIndex}`;
   const hit = crossingCache.get(key);
   if (hit) return hit;
 
   const from = dayIndex * DAY;
   const to = from + DAY;
-  const found: Boundary[] = [];
+  const found: Crossing[] = [];
   let t = from;
   while (t < to) {
     const limitDays = (to - t) / DAY;
     const rise = SearchRiseSet(Body.Sun, observer, +1, new Date(t), limitDays);
     const set = SearchRiseSet(Body.Sun, observer, -1, new Date(t), limitDays);
-    const next: Boundary[] = [];
-    if (rise) next.push({ at: rise.date.getTime(), begins: "day", natural: true });
-    if (set) next.push({ at: set.date.getTime(), begins: "night", natural: true });
+    const next: Crossing[] = [];
+    if (rise) next.push({ at: rise.date.getTime(), begins: "day" });
+    if (set) next.push({ at: set.date.getTime(), begins: "night" });
     if (next.length === 0) break;
     // The first rise and the first set after t are consecutive events: a
     // second rise cannot come before a set, nor a second set before a rise.
     next.sort((a, b) => a.at - b.at);
-    for (const b of next) if (b.at < to) found.push(b);
+    for (const c of next) if (c.at < to) found.push(c);
     t = next[next.length - 1]!.at + MINUTE;
   }
 
@@ -99,61 +95,81 @@ function crossingsOnUtcDay(
   return found;
 }
 
-function horizonCrossings(
-  observer: Observer,
-  from: Instant,
-  to: Instant,
-): Boundary[] {
-  const out: Boundary[] = [];
+function horizonCrossings(observer: Observer, from: Instant, to: Instant): Crossing[] {
+  const out: Crossing[] = [];
   for (let d = Math.floor(from / DAY); d * DAY < to; d++)
-    for (const b of crossingsOnUtcDay(observer, d))
-      if (b.at >= from && b.at < to) out.push(b);
+    for (const c of crossingsOnUtcDay(observer, d)) if (c.at >= from && c.at < to) out.push(c);
   return out;
 }
 
-/** The sun's 6 a.m. and 6 p.m. by hour angle: equinox stand-ins for polar stretches. */
-function hourAngleBoundaries(
-  observer: Observer,
-  from: Instant,
-  to: Instant,
-  polar: Exclude<ArcSource, "horizon">,
-): Boundary[] {
-  const out: Boundary[] = [];
-  let t = from;
-  while (t < to) {
-    const morning = SearchHourAngle(Body.Sun, observer, 18, new Date(t), +1);
-    const evening = SearchHourAngle(Body.Sun, observer, 6, new Date(t), +1);
-    const pair: Boundary[] = [
-      { at: morning.time.date.getTime(), begins: "day" as const, natural: false, polar },
-      { at: evening.time.date.getTime(), begins: "night" as const, natural: false, polar },
-    ].sort((a, b) => a.at - b.at);
-    for (const b of pair) if (b.at < to) out.push(b);
-    t = pair[1]!.at + MINUTE;
-  }
-  return out;
+/** The nearest sunrise or sunset at or before t (direction −1), or after it (+1). */
+function nearestCrossing(observer: Observer, t: Instant, direction: 1 | -1): Crossing {
+  const found = searchCrossing(observer, t, direction);
+  // A search begun on a crossing can find that crossing itself.
+  if (direction > 0 && found.at <= t) return searchCrossing(observer, found.at + MINUTE, direction);
+  if (direction < 0 && found.at > t) return searchCrossing(observer, found.at - MINUTE, direction);
+  return found;
+}
+
+/** Whether the sun really rises (or sets) through a crossing: rising through a sunrise, sinking through a sunset. */
+function isTrueCrossing(observer: Observer, c: Crossing): boolean {
+  const before = sunAltitude(c.at - 5 * MINUTE, observer);
+  const after = sunAltitude(c.at + 5 * MINUTE, observer);
+  return c.begins === "day" ? after > before : after < before;
 }
 
 /**
- * Joins a polar stretch's stand-in boundaries to the real sunrise or sunset
- * at either end, so that day and night still alternate: the arc after a real
- * sunrise is a day, the arc before a real sunset is a day, and so on.
+ * The nearest true sunrise (or sunset) in one direction from t. Searching
+ * backward from just after a sunrise, the underlying search can return that
+ * sunrise as a sunset (in reversed time it looks like one), so every result
+ * is checked against the sun's motion, and a false one searched past.
  */
-function reconcile(
-  first: Boundary | undefined,
-  inner: Boundary[],
-  last: Boundary | undefined,
-): Boundary[] {
-  const list = [...(first ? [first] : []), ...inner, ...(last ? [last] : [])];
-  if (first)
-    while (list.length >= 3 && list[1]!.begins === list[0]!.begins)
-      list.splice(1, 1);
-  if (last)
-    while (
-      list.length >= 3 &&
-      list[list.length - 2]!.begins === list[list.length - 1]!.begins
-    )
-      list.splice(list.length - 2, 1);
-  return list;
+function searchKind(observer: Observer, begins: ArcKind, t: Instant, direction: 1 | -1): Crossing | null {
+  let from = t;
+  for (let tries = 0; tries < 4; tries++) {
+    const found = SearchRiseSet(Body.Sun, observer, begins === "day" ? +1 : -1, new Date(from), direction * LONGEST_SEASON_DAYS);
+    if (!found) return null;
+    const c: Crossing = { at: found.date.getTime(), begins };
+    if (isTrueCrossing(observer, c)) return c;
+    from = c.at + direction * MINUTE;
+  }
+  return null;
+}
+
+function searchCrossing(observer: Observer, t: Instant, direction: 1 | -1): Crossing {
+  const found: Crossing[] = [];
+  for (const begins of ["day", "night"] as const) {
+    const c = searchKind(observer, begins, t, direction);
+    if (c) found.push(c);
+  }
+  if (found.length === 0)
+    throw new Error(`the sun neither rose nor set within a year of ${new Date(t).toISOString()}`);
+  found.sort((a, b) => a.at - b.at);
+  const nearest = direction > 0 ? found[0]! : found[found.length - 1]!;
+  // Searches begun from different moments can land on the same sunrise a
+  // millisecond apart. Every crossing takes its time from the day-by-day
+  // search, so that each sunrise and sunset has exactly one time.
+  const same = crossingsOnUtcDay(observer, Math.floor(nearest.at / DAY)).find(
+    (c) => c.begins === nearest.begins && Math.abs(c.at - nearest.at) < MINUTE,
+  );
+  return same ?? nearest;
+}
+
+// Polar seasons, once found, are remembered as the pair of crossings that
+// bound them, so a month inside one does not search a year of sky each time.
+const seasonCache = new Map<string, Array<readonly [Crossing, Crossing]>>();
+
+/** The sunrise or sunset on either side of t, however far away. */
+function seasonAround(observer: Observer, t: Instant): readonly [Crossing, Crossing] {
+  const key = placeKey(observer);
+  const known = seasonCache.get(key) ?? [];
+  const hit = known.find(([a, b]) => a.at <= t && t < b.at);
+  if (hit) return hit;
+  const season = [nearestCrossing(observer, t, -1), nearestCrossing(observer, t, +1)] as const;
+  if (known.length >= 64) known.shift();
+  known.push(season);
+  seasonCache.set(key, known);
+  return season;
 }
 
 /** The sun's altitude in degrees (with refraction) at an instant. */
@@ -164,63 +180,48 @@ export function sunAltitude(t: Instant, observer: Observer): number {
 }
 
 /**
+ * The instants in [from, to) when the sun is at its highest (crossing the
+ * meridian, hour angle 0) or its lowest (hour angle 12) at a place.
+ */
+export function sunCulminations(
+  place: Locality,
+  from: Instant,
+  to: Instant,
+  which: "highest" | "lowest",
+): Instant[] {
+  const observer = observerAt(place);
+  const hourAngle = which === "highest" ? 0 : 12;
+  const out: Instant[] = [];
+  let t = from;
+  for (;;) {
+    const at = SearchHourAngle(Body.Sun, observer, hourAngle, new Date(t), +1).time.date.getTime();
+    if (at >= to) break;
+    if (at >= from) out.push(at);
+    t = at + HOUR;
+  }
+  return out;
+}
+
+/**
  * The arcs of light at a place, in order and without gaps, covering at
  * least [from, to].
  */
-export function sunTimeline(
-  place: Locality,
-  from: Instant,
-  to: Instant = from,
-): Arc[] {
+export function sunTimeline(place: Locality, from: Instant, to: Instant = from): Arc[] {
   const observer = observerAt(place);
-  const w0 = from - MARGIN;
-  const w1 = to + MARGIN;
-  const natural = horizonCrossings(observer, w0, w1);
-
-  // Assemble every boundary in the window, replacing polar stretches (no
-  // sunrise or sunset for more than a day) with hour-angle stand-ins.
-  // In a polar stretch the sun never crosses the horizon, so it is up (or
-  // down) throughout: after a sunrise, or before a sunset, it stayed up.
-  const after = (b: Boundary) => (b.begins === "day" ? "midnight-sun" : "polar-night");
-  const before = (b: Boundary) => (b.begins === "night" ? "midnight-sun" : "polar-night");
-
-  const boundaries: Boundary[] = [];
-  if (natural.length === 0) {
-    const up = sunAltitude((w0 + w1) / 2, observer) > 0;
-    boundaries.push(
-      ...hourAngleBoundaries(observer, w0 - DAY, w1 + DAY, up ? "midnight-sun" : "polar-night"),
-    );
-  } else {
-    const head = natural[0]!;
-    if (head.at - w0 > LONGEST_NATURAL_ARC) {
-      const inner = hourAngleBoundaries(observer, w0 - DAY, head.at - MINUTE, before(head));
-      boundaries.push(...reconcile(undefined, inner, head).slice(0, -1));
-    }
-    for (let i = 0; i < natural.length; i++) {
-      const a = natural[i]!;
-      const b = natural[i + 1];
-      if (b && b.at - a.at > LONGEST_NATURAL_ARC) {
-        const inner = hourAngleBoundaries(observer, a.at + MINUTE, b.at - MINUTE, after(a));
-        boundaries.push(...reconcile(a, inner, b).slice(0, -1));
-      } else {
-        boundaries.push(a);
-      }
-    }
-    const tail = natural[natural.length - 1]!;
-    if (w1 - tail.at > LONGEST_NATURAL_ARC) {
-      boundaries.pop(); // tail, re-added by reconcile
-      const inner = hourAngleBoundaries(observer, tail.at + MINUTE, w1 + DAY, after(tail));
-      boundaries.push(...reconcile(tail, inner, undefined));
-    }
-  }
+  let crossings = horizonCrossings(observer, from - MARGIN, to + MARGIN);
+  // Inside a polar season the nearest sunrise or sunset can be months away.
+  // The long search starts a day inside the stretch known to hold none, so
+  // it never begins on a crossing, where it can miss or mislabel one.
+  if (!crossings.some((c) => c.at <= from)) crossings = [seasonAround(observer, from - DAY)[0], ...crossings];
+  if (!crossings.some((c) => c.at > to)) crossings = [...crossings, seasonAround(observer, to + DAY)[1]];
 
   const arcs: Arc[] = [];
-  for (let i = 0; i + 1 < boundaries.length; i++) {
-    const a = boundaries[i]!;
-    const b = boundaries[i + 1]!;
+  for (let i = 0; i + 1 < crossings.length; i++) {
+    const a = crossings[i]!;
+    const b = crossings[i + 1]!;
     if (b.at <= from || a.at > to) continue;
-    const real = a.natural && b.natural && b.at - a.at <= LONGEST_NATURAL_ARC;
-    const source: ArcSource = real ? "horizon" : (a.polar ?? b.polar ?? "polar-night");
+    const source: ArcSource =
+      b.at - a.at <= POLAR_ARC ? "horizon" : a.begins === "day" ? "midnight-sun" : "polar-night";
     arcs.push({ kind: a.begins, start: a.at, end: b.at, source });
   }
   return arcs;
@@ -231,4 +232,11 @@ export function arcAt(t: Instant, place: Locality): Arc {
   const arc = sunTimeline(place, t, t).find((a) => a.start <= t && t < a.end);
   if (!arc) throw new Error(`no arc of light found at ${new Date(t).toISOString()}`);
   return arc;
+}
+
+/** The sunset at or before t and the next one after it, however far apart. */
+export function sunsetsAround(t: Instant, place: Locality): readonly [Instant, Instant] {
+  const arc = arcAt(t, place);
+  if (arc.kind === "night") return [arc.start, arcAt(arc.end, place).end];
+  return [arcAt(arc.start - 1, place).start, arc.end];
 }
