@@ -1,24 +1,29 @@
 // The night renders honestly.
 //
-// Each vigil gets a quality: it is moonlit, or it belongs to the Ancient
-// Ones (the deep watches when starlight older than life on Earth is plainly
-// visible), or it is still twilight. And each night gets a sky summary: which
-// planets can be seen during the Vigiliae, where, and how high, in plain
-// directions. All of it is computed from the creature's city-grain sky.
+// Each vigil gets a quality, judged across the whole vigil:
 //
-// The thresholds below are Rowan's v0 rulings, written down so the founder
-// can finesse them (the spec leaves the fine mechanics to engineering).
+// - It belongs to the Ancient Ones (the deep watches when starlight older
+//   than life on Earth is plainly visible) only when the sky is fully dark
+//   and the Moon is entirely below the horizon, from the vigil's first
+//   moment to its last. Rarer, and wholly theirs when it happens. Struck by
+//   the founder with Dain, 2026-11-24 (spec Addendum 9).
+// - It is moonlit when any of the Moon shows above the horizon at any
+//   moment of it, however thin she is; `moonlight` says how brightly.
+// - Otherwise it is twilight: moonless, but the sky not fully dark.
+//
+// And each night gets a sky summary: which planets can be seen during the
+// Vigiliae, where, and how high, in plain directions. All of it is computed
+// from the creature's city-grain sky.
 
-import { Body, Equator, Horizon, Illumination } from "astronomy-engine";
+import { Body, Equator, Horizon, Illumination, SearchRiseSet } from "astronomy-engine";
 import { observerAt, type Locality } from "./locality";
+import { moonAboveHorizon } from "./moon";
 import { instantIn } from "./position";
-import { arcAt, sunAltitude, sunTimeline, type Arc } from "./sun";
+import { arcAt, sunAltitude, sunCulminations, type Arc } from "./sun";
 import { DAY, type Instant } from "./substrate";
 
 /** The sun's altitude below which the sky is fully dark (astronomical night). */
 export const ANCIENT_SUN_ALTITUDE = -18;
-/** A moon at least this lit, above the horizon, makes a vigil moonlit. */
-export const MOONLIT_MIN_FRACTION = 0.3;
 /** Planets lower than this are lost in haze and hills. */
 export const PLANET_MIN_ALTITUDE = 5;
 /** The sky must be at least this dark (nautical twilight) to call a planet visible. */
@@ -84,15 +89,16 @@ export const directionOf = (azimuth: number): Direction =>
 export const heightOf = (altitude: number): Height =>
   altitude < 20 ? "low" : altitude < 50 ? "midway up" : "high";
 
-/** The night arc holding t, or the next one if t falls in daylight. */
-export function nightAround(t: Instant, place: Locality): Arc {
+/**
+ * Tonight: the night arc holding t, or the one that begins when this
+ * daylight ends. Null under the midnight sun, when no sunset comes within a
+ * day: there is no night to render.
+ */
+export function nightAround(t: Instant, place: Locality): Arc | null {
   const here = arcAt(t, place);
   if (here.kind === "night") return here;
-  const next = sunTimeline(place, here.end, here.end + DAY).find(
-    (a) => a.kind === "night" && a.start >= here.end - 1,
-  );
-  if (!next) throw new Error("no night found after this day");
-  return next;
+  if (here.end - t > DAY) return null;
+  return arcAt(here.end, place);
 }
 
 export function nightSky(night: Arc, place: Locality): NightSky {
@@ -116,14 +122,18 @@ export function nightSky(night: Arc, place: Locality): NightSky {
     const lit = Illumination(Body.Moon, new Date(mid)).phase_fraction;
     const moonlight = lit * Math.min(Math.max(moonAlt / 10, 0), 1);
 
-    let quality: VigilQuality;
-    if (moonAlt > 0 && lit >= MOONLIT_MIN_FRACTION) quality = "moonlit";
-    else if (
-      sunAltitude(start, observer) <= ANCIENT_SUN_ALTITUDE &&
-      sunAltitude(end, observer) <= ANCIENT_SUN_ALTITUDE
-    )
-      quality = "ancient";
-    else quality = "twilight";
+    // The Moon is in the sky at some moment of the vigil if she is up as it
+    // begins or rises during it.
+    const moonInSky =
+      moonAboveHorizon(start, observer) ||
+      SearchRiseSet(Body.Moon, observer, +1, new Date(start), (end - start) / DAY) !== null;
+    // The sun is highest at the vigil's edges, or, in a polar night, at a
+    // noon inside it; dark throughout means dark at all of those.
+    const sunPeaks = [start, end];
+    if (night.source === "polar-night") sunPeaks.push(...sunCulminations(place, start, end, "highest"));
+    const darkThroughout = sunPeaks.every((t) => sunAltitude(t, observer) <= ANCIENT_SUN_ALTITUDE);
+
+    const quality: VigilQuality = moonInSky ? "moonlit" : darkThroughout ? "ancient" : "twilight";
 
     vigils.push({ vigil: v, start, end, quality, moonlight, sunAltitude: sunMid, moonAltitude: moonAlt });
 

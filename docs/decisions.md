@@ -44,24 +44,19 @@ noon opens 7H, solar midnight opens 7V). Units are floored (8H 63 means
 rounds up by under a millisecond, so every hour and unit survives the trip
 there and back (tested for all 2,400 of them, day and night).
 
-**Polar stretches.** When the sun does not cross the horizon for more than a
-day, the engine uses equinox stand-ins: day from the sun's hour angle 18h to
-6h, night from 6h to 18h. Each such arc is labelled midnight-sun or
-polar-night by what the sun did on either side of the stretch, not by its
-altitude at one moment, because at the edges of the season the sun's centre
-can dip below the horizon while its upper edge stays visible. The arcs
-where real sunrises meet stand-ins are merged so day and night always
-alternate. Meaning: founder option 2.
+**Polar stretches.** First built with equinox stand-ins (day from the sun's
+hour angle 18h to 6h). Replaced the same day by one endless arc (spec
+Addendum 7; see the entry "Addenda 7–9" below).
 
 **The creature day.** First built turning over at the middle of the night;
-the founder struck sunset the same day (see the next entry). A day's date is the local mean solar date at the middle of its
-daylight, so the date and weekday come from the sun at that longitude, with
-no timezone. Months and days of the month are proleptic Gregorian, also
-before 1582. (Charlemagne's coronation, 25 December 800 Julian, is 29
-December 800 Gregorian; O−1170 either way.)
+the founder struck sunset the same day (see below). The date and weekday
+come from the sun at the day's longitude (local mean solar time), with no
+timezone. Months and days of the month are proleptic Gregorian, also
+before 1582.
 
-**O-year.** The kept calendar's year minus 1970 (founder option 3).
-Written with a true minus sign: O−1170.
+**O-year.** First built as the kept calendar's year minus 1970. Replaced
+the same day by the true orbit (spec Addendum 8; see "Addenda 7–9" below).
+Written with a true minus sign: O−1169.
 
 **Chronos.** The ordinary frame is rendered with the platform's `Intl` and
 an IANA zone kept on the locality for that purpose only; without one, the
@@ -75,11 +70,10 @@ parallactic angle. Checked against an independent horizon-frame
 calculation to within 2°, and her north points up in Seattle and down in
 Sydney when she crosses the meridian.
 
-**Vigil qualities.** Each vigil is sampled at its start, middle and end.
-Moonlit: the Moon above the horizon and at least 30% lit at the middle.
-Ancient Ones: otherwise, if the sun is 18° or more below the horizon at both
-ends. Otherwise twilight. A `moonlight` value (lit fraction, faded near
-the horizon) is given for tinting. Thresholds: founder option 4.
+**Vigil qualities.** First built with a 30%-lit Moon threshold. Replaced
+the same day by the strict rule (spec Addendum 9; see "Addenda 7–9" below).
+A `moonlight` value (lit fraction at the vigil's middle, faded near the
+horizon) is given for tinting.
 
 **Planets.** The five naked-eye planets. Visible in a vigil when the planet
 is at least 5° up and the sun at least 6° down, at the vigil's middle.
@@ -106,8 +100,7 @@ with what it asks of their day: their Horae, their Vigiliae, or both.
 
 ## 2026-11-24: the day turns over at sunset
 
-Struck by Quine with Dain (founder option 1, choice 2). `DEFAULT_DAY_BOUNDARY`
-is now `"sunset"`:
+Struck by Quine with Dain (founder option 1, choice 2):
 
 - A creature day runs from one sunset to the next: its 12 Vigiliae (1V to
   12V), then its 12 Horae (1H to 12H). Its date and weekday are still those
@@ -115,12 +108,12 @@ is now `"sunset"`:
 - A written vigil on a day ("Kinyobi, 3V") is always in the night before
   that day's Horae, so it is never ambiguous.
 - Holidays begin at the sunset of their eve: Hatsu-Kinyobi starts on
-  Thursday evening. The O-year turns at the sunset of New Year's Eve.
+  Thursday evening.
 - A remote meeting can land on different weekdays for different
   participants: 6 p.m. on a Tuesday in London is already Mertaag there.
-- The middle-of-the-night and sunrise policies remain in the engine for
-  callers that ask for them, and are tested. Nothing in the product uses
-  them.
+- The middle-of-the-night and sunrise policies were kept at first, then
+  removed with Addendum 7 (below): carrying them through polar seasons
+  would cost more than anything uses them for.
 
 ## 2026-11-24: public, under the AGPL
 
@@ -140,6 +133,157 @@ anyone who builds a service on it shares their code back.
   app should carry a plain "Source" link to the repository.
 - **Commits** in this repository use the GitHub no-reply address, so no
   personal email is published with the history.
+
+## 2026-11-24: Addenda 7–9, the polar hours, the orbit, the Ancient Ones
+
+Struck by Quine with Dain and filed in the spec as Addenda 7–9 (founder
+options 2, 3 and 4).
+
+**Addendum 7, one endless arc.** Every arc now runs from a real sunrise or
+sunset to the next, however far apart. Where the sun does not set (or rise)
+for more than a day, the arc is the whole season, labelled `midnight-sun`
+or `polar-night`, and its hours last days: Tromsø's midnight sun runs from
+18 May to 25 July (69 days; a Hora of 5.7 days), its polar night from 27
+November to 15 January, Longyearbyen's from 26 October to 16 February
+(113 days; a Vigilia of 9.4 days). These match the published seasons for
+a sea-level horizon. The engine finds the far edge of a season with one
+long search and remembers it, so a month inside a season costs no more
+than an ordinary month.
+
+**The days in a polar season.** First built (founder option 5's default)
+turning the day at the sun's lowest point under the midnight sun and its
+highest in the polar night. Replaced the same day by Addendum 10: see
+"Addenda 10–11" below.
+
+**"Tonight" under the midnight sun.** `nightAround` returns null when no
+sunset comes within a day: there is no night to render.
+
+**Addendum 8, the true orbit.** The O-count is complete orbits of the Earth
+around the Sun since 1970-01-01 00:00 UTC: back at the same heliocentric
+longitude against the distant stars (the J2000 ecliptic), from
+astronomy-engine's Earth position, so the Moon's and planets' small pulls
+are in it. That is the sidereal year, about 365.2564 days, drifting later
+through the kept calendar by about a day every 70 years. `orbit.ts` finds
+each anniversary to within a second. A day belongs to the O-year it opens
+in: the new O-year begins at the first sunset after the orbit completes, so
+no day is ever counted into an orbit before it is complete. O56 began on
+1 January 2026 at 08:43 UTC and O57 begins on 1 January 2027 at 14:55
+UTC. Consequences: in Rome, 1 January 1970 is still O−1 (its day opened at
+the sunset before the epoch) while in Seattle it is O0; Charlemagne's
+coronation is O−1169, since the orbit of 800 turned on 15 December.
+
+**Addendum 9, the strict Ancient Ones.** A vigil is judged across its whole
+length, not sampled:
+
+- *Ancient Ones* only when the sun is at least 18° down at every moment
+  (checked at the vigil's edges and at any noon inside it) and none of the
+  Moon is above the horizon at any moment (below at its start, and no
+  moonrise during it). "Above the horizon" is her upper edge with standard
+  refraction, the same measure as her rise and set times; `moonClock().up`
+  now uses it too.
+- *Moonlit* when any of the Moon shows at any moment, however thin.
+  `moonlight` says how bright she is, for drawing.
+- *Twilight* otherwise: moonless, but not fully dark.
+
+So a waning crescent rising in a fully dark sky takes those vigils from the
+Ancient Ones (tested: four nights before the new moon of 9 November 2026,
+Seattle). In a polar night, where a vigil lasts days, the sun comes near the
+horizon every noon at Tromsø and Longyearbyen, so no vigil there is fully
+dark, and the Moon is in the sky at some moment of most of them.
+
+The planet summary still samples each vigil's middle. For the days-long
+vigils of a polar night that is one moment of several days; a fuller polar
+sky summary waits for the star view.
+
+## 2026-11-24: Addenda 10–11, the universe simulator clock, and polar history
+
+Struck by Quine with Dain ("NO RESYNCS I HAVE A UNIVERSE SIMULATOR CLOCK
+HERE"), filed as Addenda 10 and 11.
+
+**Days turn only at real sunsets.** A polar season is one long day: from the
+sunset before the midnight sun to the sunset that ends it, or from the
+sunset that opens the polar night to the first sunset after it. When the sun
+finally sets the day advances by one. `CreatureDay.opening` is gone; every
+day opens at a sunset.
+
+**The local day count is a simulation from O0** (`simulation.ts`). Start at
+the day in progress at 1970-01-01 00:00 UTC and count one day per sunset,
+forward and back. The local count falls behind the sun's own count by every
+day a long day absorbs, and stays behind. `CreatureDay.localDay` is the
+count and `absorbed` the offset. Both are facts about the place, the same
+for anyone who runs the simulation.
+
+- *The anchor.* The day in progress at O0 carries the sun's own date of the
+  sunset that closes it. For an ordinary day that is the date of its
+  daylight, as before, so wherever the sun sets every day the count is
+  exactly the sun's own (Seattle, Reykjavík: `absorbed` 0 forever). In
+  Tromsø O0 fell inside a long night (27 November 1969 to 15 January 1970),
+  which carries 15 January 1970, a Jeudi.
+- *How it is counted.* The sun sets at most once per turn of the sky, while
+  it descends from its highest point to its lowest, so away from long days
+  sunsets and the sun's own days run one-for-one. A sunset's own date is the
+  local mean solar date six hours before it (sunsets fall between about
+  11:44 and 00:16 local mean time). Only the long days need finding. Each
+  holds or touches a solstice, so the engine looks at every solstice once,
+  per place, and remembers what it finds. Places nearer the equator than
+  64.5° are skipped: the sun sets there in every turn of the sky (the true
+  limit is about 65.7° today).
+- *Checked the plain way.* The tests step sunset by sunset from O0 for four
+  years at Tromsø, Longyearbyen and McMurdo and agree on every day. A
+  one-off run over all 57 years at Tromsø agreed on all 14,176 sunsets.
+- *Cost.* The first question about a polar place runs its backfill, about a
+  second for 57 years. After that it is remembered for the session. A
+  precomputed history per city could ship with the app if that ever
+  matters.
+- *What it gives* (noon UTC, 24 November 2026, after Tromsø's early
+  sunset). Tromsø has absorbed 6,580 days and reads Mertaag, November 25,
+  O56, where Seattle reads Marsday, November 24. Longyearbyen has absorbed
+  13,665 and reads Monday, November 24, O56.
+- *The date stays with the sun* (founder question 6, struck 2026-12-17:
+  option 2). A day carries the sun's own date of its daylight, the date of
+  the sunset that closes it, so months keep their seasons everywhere. Only
+  the weekday carries the count's offset. A long day holds many of the
+  sun's dates: `firstDate` to `date`, and `dateAt(day, t, place)` gives the
+  one running at an instant (it turns at six in the evening, local mean
+  solar time, about when an ordinary day would have). So the date never
+  jumps when a long day ends. A long day carries a holiday if any of its
+  dates would, with its weekday. The O-year stays the true orbit
+  (Addendum 8), counted at the instant a day opens.
+- *Before O0* the count runs back the same way.
+- `creatureDayOn(date)` finds the day carrying one of the sun's dates: the
+  day whose daylight falls on it, or the long day that holds it.
+
+**Swings, not turns.** The sun's lowest point (the low swing, its own
+midnight) and highest point (the high swing) are given by `sunSwings(day)`.
+They are markers for vigils and rites; Reliquation seals at the low swing.
+They never turn the day. Inside Tromsø's long day the low swing comes round
+about 69 times.
+
+**Bugs found and fixed while building it.**
+
+- The underlying search, run backward from just after a sunrise, can
+  return that sunrise as a sunset. Every long-search result is now checked
+  against the sun's motion (rising through a sunrise, sinking through a
+  sunset). Long searches also start a day inside a stretch known to hold no
+  crossing, never on one.
+- Searches begun from different moments could time the same sunrise a
+  millisecond apart. Every crossing now takes its time from the
+  day-by-day search.
+
+**Addendum 11, polar history** (`history.ts`). `polarHistory(place, through)`
+lists every long day (it holds a midnight sun) and long night (it holds a
+polar night) since O0, with its span, the weekday and date it carries, and
+the days it absorbed. `longDayAt(t, place)` says which one an instant is
+inside. The first one in progress at or after O0 is #1, and earlier ones
+count down from 0.
+
+- Tromsø: 57 long days and 57 long nights through 24 November 2026. The
+  summer of 2026 is its 57th long day, and it carries a Saturday.
+- Longyearbyen's winter of 2026–27 is its 58th long night.
+- O0 fell inside McMurdo's summer, so its summer of 2026–27 is its 58th
+  long day.
+- Near the poles one creature day can hold both a midnight sun and a polar
+  night. It then appears in both lists.
 
 ## Not built yet, and why
 

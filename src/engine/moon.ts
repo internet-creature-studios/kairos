@@ -18,6 +18,7 @@ import {
   RotationAxis,
   SearchRiseSet,
   SiderealTime,
+  type Observer,
 } from "astronomy-engine";
 import { observerAt, type Locality } from "./locality";
 import type { Instant } from "./substrate";
@@ -49,6 +50,7 @@ export interface MoonClock {
   readonly altitude: number;
   /** Degrees clockwise from north. */
   readonly azimuth: number;
+  /** Any of her above the horizon (her upper edge, as for rise and set). */
   readonly up: boolean;
   /** Which way her lit side faces: degrees counterclockwise from straight up. */
   readonly brightLimb: number;
@@ -62,6 +64,23 @@ export interface MoonClock {
 
 const RAD = Math.PI / 180;
 const norm360 = (deg: number) => ((deg % 360) + 360) % 360;
+
+const MOON_RADIUS_KM = 1737.4;
+const AU_KM = 149_597_870.7;
+/** Refraction at the horizon, as in the standard rise and set times. */
+const HORIZON_REFRACTION = 34 / 60;
+
+/**
+ * Whether any of the Moon shows above an ideal sea-level horizon: her upper
+ * edge, lifted by refraction, the same measure as her rise and set times.
+ */
+export function moonAboveHorizon(t: Instant, observer: Observer): boolean {
+  const date = new Date(t);
+  const eq = Equator(Body.Moon, date, observer, true, true);
+  const geometric = Horizon(date, observer, eq.ra, eq.dec).altitude;
+  const radius = Math.asin(MOON_RADIUS_KM / (eq.dist * AU_KM)) / RAD;
+  return geometric + radius + HORIZON_REFRACTION > 0;
+}
 
 /** Position angle of point b as seen from point a, from north through east (radians). */
 function positionAngle(raA: number, decA: number, raB: number, decB: number): number {
@@ -119,7 +138,7 @@ export function moonClock(t: Instant, place: Locality): MoonClock {
     age: (phaseAngle / 360) * SYNODIC_MONTH_DAYS,
     altitude: sky.altitude,
     azimuth: sky.azimuth,
-    up: sky.altitude > 0,
+    up: moonAboveHorizon(t, observer),
     brightLimb: norm360((brightLimbPA - parallactic) / RAD),
     northPole: norm360((polePA - parallactic) / RAD),
     libration: { latitude: lib.elat, longitude: lib.elon },

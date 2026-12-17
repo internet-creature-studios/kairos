@@ -17,9 +17,12 @@ The time engine, `src/engine/`:
 | --- | --- |
 | `substrate.ts` | Layer 1: instants and durations, epoch milliseconds |
 | `locality.ts` | where the creature is, held at city grain |
-| `sun.ts` | the arcs of light: sunrise to sunset, sunset to sunrise, polar stand-ins |
+| `sun.ts` | the arcs of light: sunrise to sunset, sunset to sunrise, whole polar seasons |
 | `position.ts` | Layer 2: Horae and Vigiliae, units, quarters, written and spoken forms |
+| `orbit.ts` | the O-count: complete orbits of the Earth since the epoch |
+| `simulation.ts` | the local day count: one day per sunset, simulated from O0 |
 | `calendar.ts` | the creature day, the week, the O-year, holidays, scheduling by position |
+| `history.ts` | a place's long days and long nights since O0 |
 | `chronos.ts` | the ordinary clock and calendar, for dual citizenship |
 | `moon.ts` | the moon clock: phase, tilt, moonspots, libration |
 | `night.ts` | vigil qualities (moonlit, the Ancient Ones) and the planets of the night |
